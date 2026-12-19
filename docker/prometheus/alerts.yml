@@ -1,0 +1,42 @@
+# Example alerts built on the service's metrics. Each one answers
+# "is a user affected right now?" rather than "is a machine busy?".
+groups:
+  - name: orders-service
+    rules:
+      - alert: HighServerErrorRate
+        expr: |
+          sum(rate(http_server_request_duration_seconds_count{status_code=~"5.."}[5m]))
+            / sum(rate(http_server_request_duration_seconds_count[5m])) > 0.05
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: More than 5% of requests are failing with 5xx
+
+      - alert: SlowOrderCreation
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(http_server_request_duration_seconds_bucket{route="/orders", method="POST"}[5m]))) > 1
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: p95 latency of POST /orders is above 1 second
+
+      - alert: PaymentProviderErrors
+        expr: sum(rate(payment_provider_request_duration_seconds_count{outcome="provider_error"}[5m])) > 0.1
+        for: 5m
+        labels: { severity: page }
+        annotations:
+          summary: The payment provider is failing or timing out
+
+      - alert: BackgroundJobsFailing
+        expr: sum(increase(background_jobs_processed_total{result="failed"}[15m])) > 0
+        labels: { severity: ticket }
+        annotations:
+          summary: Fulfilment jobs failed after all retries; orders are stuck in PAID
+
+      - alert: JobQueueBacklog
+        expr: background_job_queue_depth > 100
+        for: 10m
+        labels: { severity: ticket }
+        annotations:
+          summary: Background job queue is growing faster than workers drain it
